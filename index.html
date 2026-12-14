@@ -1,0 +1,105 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>VIBE</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#171923">
+<style>
+:root{--v:#5865F2;--v2:#7289FF;--bg:#171923;--side:#111218;--chat:#1B1D27;--m:#A5A8B8;color-scheme:dark}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:#fff;font-family:ui-rounded,"Segoe UI",system-ui,sans-serif;padding-top:env(safe-area-inset-top)}
+#root{height:100%;max-width:760px;margin:auto;display:flex;flex-direction:column;background:var(--bg)}
+button,input{font:inherit;color:inherit;border:0}button{cursor:pointer}
+input{background:var(--side);border-radius:12px;padding:14px;width:100%;outline:0}input:focus{box-shadow:0 0 0 2px var(--v)}
+.bar{display:flex;align-items:center;gap:10px;padding:10px 14px;background:var(--side);min-height:52px;font-weight:700}
+.bar span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ib{background:none;font-size:18px;padding:8px;min-width:40px;min-height:40px}
+.body{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px}
+.card,.row{background:var(--chat);border-radius:14px;padding:14px;display:flex;align-items:center;gap:12px;width:100%;text-align:left}
+.row:active,.card:active{background:#262938}
+.btn{background:var(--v);border-radius:12px;padding:14px;font-weight:600;width:100%}.btn.g{background:#ffffff14}.btn.r{background:#c0392b}
+.ic{width:42px;height:42px;border-radius:14px;background:var(--v);display:grid;place-items:center;font-weight:700;flex-shrink:0}
+.cat{color:var(--m);font-size:12px;margin-top:8px}.m{display:flex;gap:10px}.m p{margin:2px 0 0;word-break:break-word}.m small{color:var(--m)}
+.pad{padding:24px;display:flex;flex-direction:column;gap:12px;justify-content:center;flex:1}
+.logo{font-size:56px;font-weight:900;text-align:center;letter-spacing:-2px}.t{color:var(--m);text-align:center;font-size:14px}
+#toast{position:fixed;left:12px;right:12px;bottom:calc(16px + env(safe-area-inset-bottom));background:#c0392b;padding:12px;border-radius:12px;display:none;z-index:9}
+form.in{padding:10px;padding-bottom:calc(10px + env(safe-area-inset-bottom));background:var(--side);display:flex;gap:8px}
+</style></head><body><div id="root"></div><div id="toast"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+const $=s=>document.querySelector(s),esc=t=>String(t??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const R={owner:3,admin:2,moderator:1,member:0};
+let sb,me,S={},servers=[],chans=[],members=[],msgs=[],rt=[],signup=false;
+const root=$("#root"),set=h=>{root.innerHTML=h};
+function toast(t){const e=$("#toast");e.textContent=t;e.style.display="block";clearTimeout(toast.i);toast.i=setTimeout(()=>e.style.display="none",4000)}
+const bar=(t,back,right="")=>`<div class="bar">${back?`<button class="ib" onclick="${back}">←</button>`:""}<span>${esc(t)}</span>${right}</div>`;
+const clear=()=>{rt.forEach(c=>sb.removeChannel(c));rt=[]};
+async function rpc(fn,a){const{data,error}=await sb.rpc(fn,a);if(error){toast(error.message);return null}return data??true}
+function boot(){const c=JSON.parse(localStorage.getItem("vibe_cfg")||"null");if(!c)return setup();
+ sb=supabase.createClient(c.url,c.key);
+ sb.auth.getSession().then(async({data})=>{if(data.session){me=data.session.user;await loadServers();home()}else auth()});
+ sb.auth.onAuthStateChange(e=>{if(e==="SIGNED_OUT"){clear();auth()}})}
+function setup(){set(`<div class="pad"><div class="logo">VIBE</div><p class="t">Connect your Supabase project. Find both values in Project Settings → API.</p>
+<input id="u" placeholder="Project URL (https://xxx.supabase.co)"><input id="k" placeholder="anon public key">
+<button class="btn" onclick="saveCfg()">Connect</button></div>`)}
+function saveCfg(){const url=$("#u").value.trim().replace(/\/$/,""),key=$("#k").value.trim();if(!/^https:\/\/.+\.supabase\.co$/.test(url)||key.length<20)return toast("Enter a valid URL and anon key.");localStorage.setItem("vibe_cfg",JSON.stringify({url,key}));boot()}
+function auth(){set(`<div class="pad"><div class="logo">VIBE</div><p class="t">Your people. Your space. Your vibe.</p>
+${signup?'<input id="n" placeholder="Username" maxlength="32">':""}<input id="e" type="email" placeholder="Email"><input id="p" type="password" placeholder="Password (8+ characters)">
+<button class="btn" onclick="doAuth()">${signup?"Sign up":"Log in"}</button>
+<button class="btn g" onclick="signup=!signup;auth()">${signup?"I have an account":"Create an account"}</button>
+${signup?"":'<button class="ib t" onclick="forgot()">Forgot password?</button>'}<button class="ib t" onclick="localStorage.removeItem(\'vibe_cfg\');setup()">Change Supabase project</button></div>`)}
+async function doAuth(){const email=$("#e").value.trim(),password=$("#p").value;if(!email||password.length<8)return toast("Enter an email and a password of 8+ characters.");
+ if(signup){const username=$("#n").value.trim();if(username.length<2)return toast("Username needs 2+ characters.");
+  const{data,error}=await sb.auth.signUp({email,password,options:{data:{username},emailRedirectTo:location.origin+location.pathname}});if(error)return toast(error.message);
+  if(!data.session){signup=false;auth();return toast("Check your email to verify, then log in.")}me=data.user}
+ else{const{data,error}=await sb.auth.signInWithPassword({email,password});if(error)return toast(error.message);me=data.user}
+ await loadServers();home()}
+async function forgot(){const e=$("#e").value.trim();if(!e)return toast("Enter your email first.");const{error}=await sb.auth.resetPasswordForEmail(e,{redirectTo:location.origin+location.pathname});toast(error?error.message:"Reset link sent.")}
+async function loadServers(){const{data,error}=await sb.from("servers").select("id,name,is_public").order("created_at");if(error)toast(error.message);servers=data||[]}
+function home(){clear();S={};set(bar("Your servers",null,'<button class="ib" onclick="logout()">Log out</button>')+`<div class="body">
+${servers.map(s=>`<button class="row" onclick="openServer('${s.id}')"><div class="ic">${esc(s.name[0]?.toUpperCase())}</div>${esc(s.name)}</button>`).join("")||'<p class="t">No servers yet. Create one, join with an invite code, or discover communities.</p>'}
+<button class="btn" onclick="newServer()">Create server</button><button class="btn g" onclick="joinCode()">Join with invite code</button><button class="btn g" onclick="discover()">Discover communities</button></div>`)}
+const logout=()=>sb.auth.signOut();
+async function newServer(){const n=prompt("Server name")?.trim();if(!n)return;const id=await rpc("create_server",{p_name:n});if(id){await loadServers();openServer(id)}}
+async function joinCode(){const c=prompt("Invite code")?.trim();if(!c)return;const id=await rpc("join_server",{p_code:c});if(id){await loadServers();openServer(id)}}
+async function discover(q="",cat=null){clear();const{data,error}=await sb.rpc("discover_servers",{p_search:q,p_category:cat});if(error)toast(error.message);
+ set(bar("Discover","home()")+`<div class="body"><input id="q" placeholder="Search communities" value="${esc(q)}" onchange="discover(this.value,${cat?`'${cat}'`:"null"})">
+ <div style="display:flex;gap:6px;flex-wrap:wrap">${[null,"Gaming","Social","Art","Technology"].map(c=>`<button class="btn ${c===cat?"":"g"}" style="width:auto;padding:8px 14px" onclick="discover($('#q').value,${c?`'${c}'`:"null"})">${c||"All"}</button>`).join("")}</div>
+ ${(data||[]).map(s=>`<div class="card" style="flex-direction:column;align-items:stretch"><b>${esc(s.name)}</b><span class="t" style="text-align:left">${esc(s.description||"No description yet.")} · ${s.member_count} members</span><button class="btn" onclick="joinPublic('${s.id}')">Join</button></div>`).join("")||'<p class="t">No public communities found. Owners can make a server public in server settings.</p>'}</div>`)}
+async function joinPublic(id){if(await rpc("join_public_server",{p_server:id})){await loadServers();openServer(id)}}
+async function loadChans(){const{data}=await sb.from("channels").select("id,name,kind,category").eq("server_id",S.sid).order("position");chans=data||[]}
+async function loadMembers(){const{data}=await sb.from("server_members").select("user_id,role,profiles(username)").eq("server_id",S.sid);members=data||[]}
+const rank=()=>R[members.find(m=>m.user_id===me.id)?.role]??-1;
+async function openServer(id){clear();S={sid:id};await Promise.all([loadChans(),loadMembers()]);
+ rt.push(sb.channel("srv"+id).on("postgres_changes",{event:"*",schema:"public",table:"server_members",filter:`server_id=eq.${id}`},async()=>{await loadServers();if(!servers.some(s=>s.id===id))return home();await loadMembers();S.v==="members"?showMembers():S.v==="ch"&&showChans()})
+ .on("postgres_changes",{event:"*",schema:"public",table:"channels",filter:`server_id=eq.${id}`},async()=>{await loadChans();S.v==="ch"&&showChans()}).subscribe());showChans()}
+function showChans(){S.v="ch";const sv=servers.find(s=>s.id===S.sid),r=rank(),cats=[...new Set(chans.map(c=>c.category))];
+ set(bar(sv?.name||"","home()",`<button class="ib" onclick="showMembers()">👥 ${members.length}</button>`)+`<div class="body">
+ ${cats.map(k=>`<div class="cat">${esc(k)}</div>`+chans.filter(c=>c.category===k).map(c=>`<div style="display:flex;gap:6px"><button class="row" ${c.kind==="text"?`onclick="openChat('${c.id}')"`:'disabled style="opacity:.5"'}>${c.kind==="text"?"#":"🔊"} ${esc(c.name)}${c.kind==="voice"?" (voice coming soon)":""}</button>${r>=1?`<button class="ib" onclick="delChan('${c.id}')">✕</button>`:""}</div>`).join("")).join("")}
+ <div class="cat">Server</div><button class="btn g" onclick="invite()">Invite people</button>
+ ${r>=1?'<button class="btn g" onclick="newChan()">New channel</button>':""}
+ ${r>=2?`<button class="btn g" onclick="rename()">Rename server</button><button class="btn g" onclick="setDesc()">Edit description</button><button class="btn g" onclick="setCat()">Set category</button><button class="btn g" onclick="togglePub()">${sv?.is_public?"Make private":"Make public (show in Discover)"}</button>`:""}
+ ${r===3?'<button class="btn r" onclick="delServer()">Delete server</button>':'<button class="btn r" onclick="leave()">Leave server</button>'}</div>`)}
+async function invite(){const c=await rpc("create_invite",{p_server:S.sid});if(c&&c!==true)prompt("Share this invite code (valid 7 days)",c)}
+async function newChan(){const n=prompt("Channel name")?.trim();if(!n)return;const kind=confirm("OK = text channel, Cancel = voice channel")?"text":"voice";const category=prompt("Category (type a new name to create one)",chans[0]?.category||"Channels")?.trim()||"Channels";
+ const{error}=await sb.from("channels").insert({server_id:S.sid,name:n.toLowerCase().replace(/\s+/g,"-"),kind,category,position:chans.length});if(error)toast(error.message)}
+async function delChan(id){if(!confirm("Delete this channel and its messages?"))return;const{error}=await sb.from("channels").delete().eq("id",id);if(error)toast(error.message)}
+async function upd(a){if(await rpc("update_server",{p_server:S.sid,...a})){await loadServers();showChans()}}
+const rename=()=>{const n=prompt("Server name")?.trim();n&&upd({p_name:n})},setDesc=()=>{const d=prompt("Description")?.trim();d&&upd({p_desc:d})},setCat=()=>{const c=prompt("Category: Gaming, Social, Art or Technology")?.trim();c&&upd({p_category:c})},togglePub=()=>upd({p_public:!servers.find(s=>s.id===S.sid).is_public});
+async function leave(){if(confirm("Leave this server?")&&await rpc("leave_server",{p_server:S.sid})){await loadServers();home()}}
+async function delServer(){if(!confirm("Delete this server for everyone? This cannot be undone."))return;const{error}=await sb.from("servers").delete().eq("id",S.sid);if(error)return toast(error.message);await loadServers();home()}
+function showMembers(){S.v="members";const r=rank();set(bar("Members","showChans()")+`<div class="body">${["owner","admin","moderator","member"].map(role=>{const l=members.filter(m=>m.role===role);return l.length?`<div class="cat">${role} · ${l.length}</div>`+l.map(m=>`<div class="card" style="flex-wrap:wrap"><div class="ic">${esc(m.profiles?.username?.[0]?.toUpperCase())}</div><span style="flex:1">${esc(m.profiles?.username)}</span>
+ ${m.user_id!==me.id&&role!=="owner"?`${r===3?`<select onchange="mem('set_member_role',{p_server:S.sid,p_user:'${m.user_id}',p_role:this.value})" style="background:var(--side);color:#fff;border:0;border-radius:8px;padding:8px">${["admin","moderator","member"].map(x=>`<option ${x===role?"selected":""}>${x}</option>`).join("")}</select>`:""}
+ ${r>R[role]&&r>=1?`<button class="ib" onclick="confirm('Kick this member?')&&mem('kick_member',{p_server:S.sid,p_user:'${m.user_id}'})">Kick</button>`:""}${r>R[role]&&r>=2?`<button class="ib" style="color:#ff6b6b" onclick="confirm('Ban this member?')&&mem('ban_member',{p_server:S.sid,p_user:'${m.user_id}'})">Ban</button>`:""}`:""}</div>`).join(""):""}).join("")}</div>`)}
+const mem=async(f,a)=>{await rpc(f,a)};
+const SEL="id,content,created_at,author_id,profiles(username)";
+async function openChat(id){S.v="chat";S.cid=id;const c=chans.find(x=>x.id===id),r=rank();
+ set(bar("# "+c.name,"showChans();clearMsgs()")+`<div class="body" id="msgs"></div><form class="in" onsubmit="send(event)"><input id="mi" placeholder="Message #${esc(c.name)}" maxlength="4000" autocomplete="off"><button class="btn" style="width:auto">Send</button></form>`);
+ const{data,error}=await sb.from("messages").select(SEL).eq("channel_id",id).order("created_at",{ascending:false}).limit(50);if(error)toast(error.message);msgs=(data||[]).reverse();draw();
+ rt=rt.filter(x=>{if(x.topic.includes("msgs")){sb.removeChannel(x);return false}return true});
+ rt.push(sb.channel("msgs"+id).on("postgres_changes",{event:"*",schema:"public",table:"messages",filter:`channel_id=eq.${id}`},async p=>{
+  if(p.eventType==="DELETE")msgs=msgs.filter(m=>m.id!==p.old.id);
+  else{const{data}=await sb.from("messages").select(SEL).eq("id",p.new.id).single();if(data)msgs=[...msgs.filter(m=>m.id!==data.id),data].sort((a,b)=>a.created_at.localeCompare(b.created_at))}
+  if(S.v==="chat")draw()}).subscribe())}
+function clearMsgs(){rt=rt.filter(x=>{if(x.topic.includes("msgs")){sb.removeChannel(x);return false}return true})}
+function draw(){const e=$("#msgs");if(!e)return;const r=rank();e.innerHTML=msgs.map(m=>`<div class="m"><div class="ic" style="border-radius:50%">${esc(m.profiles?.username?.[0]?.toUpperCase()||"?")}</div><div style="min-width:0"><b>${esc(m.profiles?.username||"user")}</b> <small>${new Date(m.created_at).toLocaleString()}</small>${m.author_id===me.id||r>=1?` <button class="ib" style="font-size:12px;color:#ff6b6b;padding:0;min-height:0" onclick="delMsg('${m.id}')">delete</button>`:""}<p>${esc(m.content)}</p></div></div>`).join("")||'<p class="t">No messages yet. Say hi.</p>';e.scrollTop=e.scrollHeight}
+async function send(ev){ev.preventDefault();const i=$("#mi"),c=i.value.trim();if(!c)return;i.value="";const{error}=await sb.from("messages").insert({channel_id:S.cid,author_id:me.id,content:c});if(error)toast(error.message)}
+async function delMsg(id){const{error}=await sb.from("messages").delete().eq("id",id);if(error)toast(error.message)}
+boot();
+</script></body></html>
